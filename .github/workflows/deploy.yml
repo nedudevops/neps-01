@@ -1,0 +1,54 @@
+name: Build and Deploy Application
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" \
+            --password-stdin
+
+      - name: Build Docker image
+        run: |
+          IMAGE_NAME=ghcr.io/nedudevops/neps-01
+          docker build \
+            -t "$IMAGE_NAME:$GITHUB_SHA" \
+            -t "$IMAGE_NAME:latest" .
+
+      - name: Push Docker image
+        run: |
+          IMAGE_NAME=ghcr.io/nedudevops/neps-01
+          docker push "$IMAGE_NAME:$GITHUB_SHA"
+          docker push "$IMAGE_NAME:latest"
+
+      - name: Deploy to Kubernetes
+        run: |
+          IMAGE_NAME=ghcr.io/nedudevops/neps-01
+
+          minikube kubectl -- set image \
+            deployment/node-app \
+            node-app="$IMAGE_NAME:$GITHUB_SHA" \
+            -n devops-assessment
+
+          minikube kubectl -- rollout status \
+            deployment/node-app \
+            -n devops-assessment \
+            --timeout=180s
